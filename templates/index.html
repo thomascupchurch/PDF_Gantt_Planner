@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <script src="https://cdn.dhtmlx.com/gantt/edge/ext/dhtmlxgantt_undo.js"></script>
+    <meta charset="UTF-8">
+    <title>Project Management App</title>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+        <script>
+        // PDF.js file loader and renderer
+        async function renderLoadedPdfFile(file) {
+            if (!file) return;
+            const fileReader = new FileReader();
+            fileReader.onload = async function() {
+                const typedarray = new Uint8Array(this.result);
+                try {
+                    const loadingTask = pdfjsLib.getDocument({data: typedarray});
+                    window.pdfDoc = await loadingTask.promise;
+                    window.totalPages = window.pdfDoc.numPages;
+                    window.currentPage = 1;
+                    pageCountSpan.textContent = window.totalPages;
+                    queueRenderPage(window.currentPage);
+                } catch (err) {
+                    alert('Failed to load PDF: ' + err.message);
+                }
+            };
+            fileReader.readAsArrayBuffer(file);
+        }
+            if (window.pdfjsLib) {
+                pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+            }
+        </script>
+    <!-- <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script> -->
+    <!-- <script src="/static/js/project-zip.js"></script> -->
+    <link rel="stylesheet" href="https://cdn.dhtmlx.com/gantt/edge/dhtmlxgantt.css">
+        <script src="https://cdn.dhtmlx.com/gantt/edge/dhtmlxgantt.js"></script>
+        <script src="https://cdn.dhtmlx.com/gantt/edge/ext/dhtmlxgantt_critical_path.js"></script>
+    <!-- <script src="/static/js/resource-mgmt.js"></script> -->
+        <style>
+            /* Critical path styles */
+            .gantt_critical_task .gantt_task_content {
+                background: #ff6666 !important;
+                border-color: #c00 !important;
+                color: #fff !important;
+            }
+            .gantt_critical_link {
+                stroke: #c00 !important;
+                stroke-width: 3px !important;
+            }
+        </style>
+    <style>
+        body { font-family: Arial, sans-serif; }
+        .gantt_grid_head_cell, .gantt_grid_data .gantt_cell { cursor: pointer; }
+        /* Remove floats and fixed widths from #pdf-viewer and #gantt_here */
+        #pdf-viewer, #gantt_here {
+            border: 1px solid #ccc;
+            box-sizing: border-box;
+        }
+        /* Ensure #gantt_here fills its container */
+        #gantt_here {
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body>
+    <h1>Thomas's Custom App</h1>
+    <div id="project-picker" style="margin-bottom: 16px; display: flex; align-items: center; gap: 8px;">
+        <label for="project-select"><b>Project:</b></label>
+        <select id="project-select" style="min-width: 180px;"></select>
+        <input type="text" id="new-project-name" placeholder="New project name..." style="width: 160px;">
+        <button id="create-project-btn">Create Project</button>
+        <button id="server-save-btn">Save to Server</button>
+        <button id="server-load-btn">Load from Server</button>
+    </div>
+            <style>
+                #split-container {
+                    display: flex;
+                    width: 100%;
+                    height: 80vh;
+                    min-height: 400px;
+                }
+                #pdf-viewer {
+                    width: 50%;
+                    min-width: 200px;
+                    max-width: 90%;
+                    box-sizing: border-box;
+                    padding-right: 0;
+                    overflow: auto;
+                }
+                #gantt-side {
+                    width: 50%;
+                    min-width: 200px;
+                    max-width: 90%;
+                    box-sizing: border-box;
+                    overflow: auto;
+                }
+                #splitter {
+                    width: 7px;
+                    background: #ccc;
+                    cursor: ew-resize;
+                    user-select: none;
+                    z-index: 10;
+                    transition: background 0.2s;
+                }
+                #splitter:hover {
+                    background: #aaa;
+                }
+            </style>
+        <div id="split-container">
+            <div id="pdf-viewer">
+                <input type="file" id="file-input" accept="application/pdf" />
+                <div style="margin: 10px 0;">
+                    <button id="prev-page">Previous</button>
+                    <span>Page: <span id="page-num">1</span> / <span id="page-count">1</span></span>
+                    <button id="next-page">Next</button>
+                    <input type="number" id="jump-page" min="1" value="1" style="width: 50px; margin-left: 10px;" />
+                    <button id="jump-btn">Go</button>
+                </div>
+                <div id="pdf-scroll-viewer" style="width:100%; overflow-y:auto; max-height:70vh;"></div>
+            </div>
+            <div id="splitter"></div>
+                            <div id="gantt-side" style="display: flex; flex-direction: column; height: 100%; min-height: 300px;">
+                        <div style="margin-bottom: 10px;">
+                            <button id="undo-btn">Undo</button>
+                            <button id="redo-btn">Redo</button>
+                                    <b>Resources:</b>
+                                    <ul id="resource-list" style="display:inline-block; margin:0 10px 0 0; padding:0; list-style:none; vertical-align:middle;"></ul>
+                                    <input type="text" id="new-resource-name" placeholder="Add resource..." style="width:120px;">
+                                    <button id="add-resource-btn">Add</button>
+                                </div>
+                                <div style="margin-bottom: 10px;">
+                                    <b>Assign Resource to Task:</b>
+                                    <input type="text" id="assign-task-id" placeholder="Task ID" style="width:60px;">
+                                    <select id="assign-resource-id"></select>
+                                    <input type="number" id="assign-allocation" min="0.1" max="1" step="0.1" value="1" style="width:50px;">
+                                    <button id="assign-resource-btn">Assign</button>
+                                    <button id="check-over-btn">Check Over-Allocation</button>
+                                </div>
+                <div style="margin-bottom: 10px;">
+                    <button id="export-btn">Export Project</button>
+                    <input type="file" id="import-input" accept="application/json" style="display:none;" />
+                    <button id="import-btn">Import Project</button>
+                    <button id="auto-schedule-btn">Auto-Schedule</button>
+                </div>
+                                <div id="gantt-container" style="flex: 1 1 60%; min-height: 120px; overflow: auto;">
+                                    <div id="gantt_here" style="height: 100%;"></div>
+                                </div>
+                                <div style="margin: 10px 0;">
+                                    <b>Task-Resource Assignments:</b>
+                                    <table id="task-resource-table" border="1" style="width:100%; background:#fff;"></table>
+                                </div>
+                        <div id="h-splitter" style="height: 7px; background: #ccc; cursor: ns-resize; user-select: none; z-index: 10; transition: background 0.2s;"></div>
+                        <div id="dependency-info" style="flex: 1 1 30%; margin-top:0; font-family:monospace; border:1px solid #aaa; background:#f9f9f9; padding:8px; min-height:40px; overflow:auto;"></div>
+                    </div>
+        </div>
+            <script>
+        // --- Project Picker Logic ---
+        let PROJECT_ID = null;
+        async function fetchProjects() {
+            const resp = await fetch('/api/projects');
+            if (!resp.ok) return [];
+            return await resp.json();
+        }
+        async function populateProjectPicker() {
+            const select = document.getElementById('project-select');
+            select.innerHTML = '';
+            const projects = await fetchProjects();
+            if (projects.length === 0) {
+                PROJECT_ID = null;
+                select.innerHTML = '<option value="">No projects</option>';
+                // No projects: clear Gantt chart
+                if (window.gantt) {
+                    gantt.clearAll();
+                }
+                return;
+            }
+            projects.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p.id;
+                opt.textContent = p.name;
+                select.appendChild(opt);
+            });
+            // Select first project by default if none selected
+            if (!PROJECT_ID || !projects.some(p => p.id == PROJECT_ID)) {
+                PROJECT_ID = projects[0].id;
+                select.value = PROJECT_ID;
+            }
+            // Automatically load the selected project
+            if (PROJECT_ID) {
+                await loadFromServer();
+            }
+        }
+        async function createProject(name) {
+            const resp = await fetch('/api/projects', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({name: name})
+            });
+            if (resp.ok) {
+                await populateProjectPicker();
+                // Select the new project
+                const projects = await fetchProjects();
+                const newProj = projects.find(p => p.name === name);
+                if (newProj) {
+                    PROJECT_ID = newProj.id;
+                    document.getElementById('project-select').value = PROJECT_ID;
+                }
+            } else {
+                alert('Failed to create project.');
+            }
+        }
+        document.addEventListener('DOMContentLoaded', function() {
+        // Always sync 'name' and 'text' fields on every task add/update
+        if (window.gantt) {
+            gantt.attachEvent("onBeforeTaskAdd", function(id, task) {
+                if (task.text && task.text !== task.name) task.name = task.text;
+                if (task.name && task.name !== task.text) task.text = task.name;
+                return true;
+            });
+            gantt.attachEvent("onBeforeTaskUpdate", function(id, task) {
+                if (task.text && task.text !== task.name) task.name = task.text;
+                if (task.name && task.name !== task.text) task.text = task.name;
+                return true;
+            });
+        }
+            populateProjectPicker();
+            document.getElementById('create-project-btn').onclick = async function() {
+                const name = document.getElementById('new-project-name').value.trim();
+                if (!name) return;
+                await createProject(name);
+                document.getElementById('new-project-name').value = '';
+            };
+            document.getElementById('project-select').onchange = function() {
+                PROJECT_ID = this.value;
+                if (PROJECT_ID) {
+                    loadFromServer();
+                }
+            };
+        });
+
+        // --- Project PDF Server Sync (with PROJECT_ID) ---
+        async function uploadProjectPdfToServer() {
+            if (!window.loadedPdfFile || !PROJECT_ID) return;
+            const formData = new FormData();
+            formData.append('file', window.loadedPdfFile);
+            await fetch(`/api/upload_project_pdf?project_id=${PROJECT_ID}`, {
+                method: 'POST',
+                body: formData
+            });
+        }
+
+        async function loadProjectPdfFromServer() {
+            if (!PROJECT_ID) return;
+            const resp = await fetch(`/api/load?project_id=${PROJECT_ID}`);
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (data.pdf_exists) {
+                const pdfResp = await fetch(`/api/download_project_pdf?project_id=${PROJECT_ID}`);
+                if (pdfResp.ok) {
+                    const blob = await pdfResp.blob();
+                    window.loadedPdfFile = new File([blob], 'project.pdf', {type: 'application/pdf'});
+                    renderLoadedPdfFile(window.loadedPdfFile);
+                }
+            }
+        }
+
+        // PDF rendering helpers (must be defined before renderLoadedPdfFile)
+    // (Removed duplicate PDF rendering helpers. See single set below.)
+        // --- Custom Event Handlers for Tasks and Links ---
+        // Task add
+        gantt.attachEvent("onAfterTaskAdd", function(id, item) {
+            alert(`Task added: ${item.text || item.name || id}`);
+            // Custom logic here (e.g., sync with backend)
+            // Example: console.log('Task added', item);
+        });
+        // Task update
+        gantt.attachEvent("onAfterTaskUpdate", function(id, item) {
+            alert(`Task updated: ${item.text || item.name || id}`);
+            // Custom logic here (e.g., sync with backend)
+            // Example: console.log('Task updated', item);
+        });
+        // Task delete
+        gantt.attachEvent("onAfterTaskDelete", function(id, item) {
+            alert(`Task deleted: ${item.text || item.name || id}`);
+            // Custom logic here (e.g., sync with backend)
+            // Example: console.log('Task deleted', item);
+        });
+        // Link add
+        gantt.attachEvent("onAfterLinkAdd", function(id, item) {
+            alert(`Link added: ${id}`);
+            // Custom logic here (e.g., sync with backend)
+            // Example: console.log('Link added', item);
+        });
+        // Link update
+        gantt.attachEvent("onAfterLinkUpdate", function(id, item) {
+            alert(`Link updated: ${id}`);
+            // Custom logic here (e.g., sync with backend)
+            // Example: console.log('Link updated', item);
+        });
+        // Link delete
+        gantt.attachEvent("onAfterLinkDelete", function(id, item) {
+            alert(`Link deleted: ${id}`);
+            // Custom logic here (e.g., sync with backend)
+            // Example: console.log('Link deleted', item);
+        });
+        // Undo/Redo logic
+        document.addEventListener('DOMContentLoaded', function() {
+            document.getElementById('undo-btn').onclick = function() {
+                gantt.undo();
+            };
+            document.getElementById('redo-btn').onclick = function() {
+                gantt.redo();
+            };
+        });
+        gantt.plugins({ undo: true });
+    // Enable editing for tasks and subtasks
+    gantt.config.readonly = false;
+    gantt.config.editable = true;
+    gantt.config.details_on_create = true;
+    gantt.config.details_on_dblclick = true;
+    gantt.config.inline_edit = true;
+    gantt.config.drag_move = true;
+    gantt.config.drag_resize = true;
+    gantt.config.drag_progress = true;
+    gantt.config.drag_links = true;
+        // Auto-Scheduling logic
+        document.addEventListener('DOMContentLoaded', function() {
+            document.getElementById('auto-schedule-btn').onclick = function() {
+                gantt.autoSchedule();
+                alert('Auto-scheduling complete! Task dates have been adjusted.');
+            };
+        });
+        // --- Resource Management UI Integration ---
+        function updateResourceDropdown() {
+            const sel = document.getElementById('assign-resource-id');
+            if (!sel) return;
+            sel.innerHTML = (window.resources || []).map(r => `<option value="${r.id}">${r.name}</option>`).join('');
+            // Ensure resources is always defined
+            window.resources = window.resources || [];
+        }
+        document.addEventListener('DOMContentLoaded', function() {
+            // Add resource
+            document.getElementById('add-resource-btn').onclick = function() {
+                const name = document.getElementById('new-resource-name').value.trim();
+                if (!name) return;
+                addResource(name);
+                document.getElementById('new-resource-name').value = '';
+                updateResourceDropdown();
+            };
+            // Assign resource
+            document.getElementById('assign-resource-btn').onclick = function() {
+                const taskId = document.getElementById('assign-task-id').value.trim();
+                const resourceId = document.getElementById('assign-resource-id').value;
+                const allocation = parseFloat(document.getElementById('assign-allocation').value) || 1.0;
+                if (!taskId || !resourceId) return;
+                assignResourceToTask(taskId, resourceId, allocation);
+                renderTaskResourceTable();
+            };
+            // Check over-allocation (disabled, function not implemented)
+            // document.getElementById('check-over-btn').onclick = showOverAllocationAlert;
+            updateResourceDropdown();
+        });
+
+        // --- Sync resource data with server ---
+        function getProjectDataForServer() {
+            const data = {};
+            // Always sync 'name' and 'text' fields for all tasks before saving
+            let tasks = gantt.serialize ? gantt.serialize().data : [];
+            tasks = tasks.map(t => {
+                const name = t.text || t.name || '';
+                return { ...t, name: name, text: name };
+            });
+            data.tasks = tasks;
+            data.links = gantt.serialize ? gantt.serialize().links : [];
+            let pdf_associations = [];
+            if (window.taskPdfMap) {
+                for (const [task_id, pdf_page] of Object.entries(window.taskPdfMap)) {
+                    pdf_associations.push({id: task_id, task_id: task_id, pdf_page: pdf_page});
+                }
+            }
+            data.pdf_associations = pdf_associations;
+            data.resources = window.resources || [];
+            data.task_resources = window.taskResources || [];
+            return data;
+        }
+
+        async function loadFromServer() {
+            if (!PROJECT_ID) { alert('No project selected.'); return; }
+            const resp = await fetch(`/api/load?project_id=${PROJECT_ID}`);
+            if (!resp.ok) { alert('Failed to load from server.'); return; }
+            const data = await resp.json();
+            // Force 'text' and 'name' to always use the DB 'name' field
+            if (Array.isArray(data.tasks)) {
+                data.tasks.forEach(t => {
+                    t.text = t.name || '';
+                    t.name = t.name || '';
+                });
+            }
+            // Debug: log tasks received from backend
+            console.log('FRONTEND_LOAD_TASKS', data.tasks);
+            if (window.gantt) {
+                // Overwrite all task 'text' and 'name' fields with DB 'name' before passing to Gantt
+                if (Array.isArray(data.tasks)) {
+                    data.tasks = data.tasks.map(t => {
+                        const name = t.name || '';
+                        return { ...t, text: name, name: name };
+                    });
+                }
+                console.log('FRONTEND_GANTT_PARSE_TASKS', data.tasks);
+                gantt.clearAll();
+                gantt.parse({data: data.tasks, links: data.links});
+                gantt.render();
+            }
+            window.taskPdfMap = {};
+            for (const assoc of data.pdf_associations || []) {
+                window.taskPdfMap[assoc.task_id] = assoc.pdf_page;
+            }
+            window.resources = data.resources || [];
+            window.taskResources = data.task_resources || [];
+            if (typeof renderResourceList === 'function') renderResourceList();
+            if (typeof renderTaskResourceTable === 'function') renderTaskResourceTable();
+            if (typeof updateResourceDropdown === 'function') updateResourceDropdown();
+            await loadProjectPdfFromServer();
+            alert('Project loaded from server!');
+        }
+        // --- Validation Rules ---
+        function hasCircularDependency(tasks, links) {
+            // Build adjacency list
+            const adj = {};
+            tasks.forEach(t => adj[t.id] = []);
+            links.forEach(l => adj[l.source] && adj[l.source].push(l.target));
+            // DFS for cycle
+            const visited = {}, stack = {};
+            function dfs(node) {
+                if (stack[node]) return true;
+                if (visited[node]) return false;
+                visited[node] = stack[node] = true;
+                for (const n of adj[node] || []) {
+                    if (dfs(n)) return true;
+                }
+                stack[node] = false;
+                return false;
+            }
+            return tasks.some(t => dfs(t.id));
+        }
+
+        function validateDates(tasks) {
+            // Each task: start_date required, duration > 0
+            for (const t of tasks) {
+                if (!t.start_date || isNaN(Date.parse(t.start_date))) return false;
+                if (!t.duration || t.duration <= 0) return false;
+            }
+            return true;
+        }
+
+        function validateRequiredFields(tasks) {
+                    for (const t of tasks) {
+                        var tname = (t.text !== undefined) ? t.text : t.name;
+                        if (!tname || tname.trim() === "") return false;
+                    }
+                    return true;
+        }
+
+        // Hook into link/task adding and saving
+        function validateBeforeSave() {
+            const tasks = gantt.serialize ? gantt.serialize().data : [];
+            const links = gantt.serialize ? gantt.serialize().links : [];
+            if (!validateRequiredFields(tasks)) {
+                alert("All tasks must have a name.");
+                return false;
+            }
+            if (!validateDates(tasks)) {
+                alert("All tasks must have a valid start date and duration > 0.");
+                return false;
+            }
+            if (hasCircularDependency(tasks, links)) {
+                alert("Circular dependencies are not allowed.");
+                return false;
+            }
+            return true;
+        }
+
+        // Prevent circular dependencies on link add
+        gantt.attachEvent("onBeforeLinkAdd", function(id, link) {
+            const tasks = gantt.serialize ? gantt.serialize().data : [];
+            const links = gantt.serialize ? gantt.serialize().links.slice() : [];
+            links.push(link);
+            if (hasCircularDependency(tasks, links)) {
+                alert("This link would create a circular dependency.");
+                return false;
+            }
+            return true;
+        });
+
+        // Prevent invalid tasks on add/edit
+        gantt.attachEvent("onBeforeTaskAdd", function(id, task) {
+            var tname = (task.text !== undefined) ? task.text : task.name;
+            if (!tname || tname.trim() === "") {
+                alert("Task name is required.");
+                return false;
+            }
+            if (!task.start_date || isNaN(Date.parse(task.start_date))) {
+                alert("Valid start date is required.");
+                return false;
+            }
+            if (!task.duration || task.duration <= 0) {
+                alert("Duration must be greater than 0.");
+                return false;
+            }
+            return true;
+        });
+        gantt.attachEvent("onBeforeTaskUpdate", function(id, task) {
+            var tname = (task.text !== undefined) ? task.text : task.name;
+            if (!tname || tname.trim() === "") {
+                alert("Task name is required.");
+                return false;
+            }
+            if (!task.start_date || isNaN(Date.parse(task.start_date))) {
+                alert("Valid start date is required.");
+                return false;
+            }
+            if (!task.duration || task.duration <= 0) {
+                alert("Duration must be greater than 0.");
+                return false;
+            }
+            return true;
+        });
+
+        // Validate before saving to server
+        // Save to server with PROJECT_ID
+        const origSaveToServer = saveToServer;
+        saveToServer = async function() {
+            if (!validateBeforeSave()) return;
+            if (!PROJECT_ID) { alert('No project selected.'); return; }
+            await origSaveToServer();
+        }
+                        // --- Critical Path Highlighting ---
+                        function enableCriticalPath() {
+                            if (window.gantt) {
+                                gantt.config.highlight_critical_path = true;
+                                gantt.templates.task_class = function(start, end, task) {
+                                    if (task.$critical) return "gantt_critical_task";
+                                    return "";
+                                };
+                                gantt.templates.link_class = function(link) {
+                                    if (link.$critical) return "gantt_critical_link";
+                                    return "";
+                                };
+                                gantt.render();
+                            }
+                        }
+                        document.addEventListener('DOMContentLoaded', function() {
+                            enableCriticalPath();
+                        });
+
+                        // --- Server Sync Logic ---
+                    // --- Remove USER_ID, use PROJECT_ID for all server requests ---
+                    function getProjectDataForServer() {
+                        let tasks = gantt.serialize ? gantt.serialize().data : [];
+                        // Ensure both 'name' and 'text' are set for each task
+                        tasks = tasks.map(t => {
+                            const name = t.text || t.name || '';
+                            return { ...t, name: name, text: name };
+                        });
+                        const links = gantt.serialize ? gantt.serialize().links : [];
+                        let pdf_associations = [];
+                        if (window.taskPdfMap) {
+                            for (const [task_id, pdf_page] of Object.entries(window.taskPdfMap)) {
+                                pdf_associations.push({id: task_id, task_id: task_id, pdf_page: pdf_page});
+                            }
+                        }
+                        return {tasks, links, pdf_associations};
+                    }
+
+                    async function saveToServer() {
+                        if (!PROJECT_ID) { alert('No project selected.'); return; }
+                        const data = getProjectDataForServer();
+                        const resp = await fetch(`/api/save?project_id=${PROJECT_ID}`, {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify(data)
+                        });
+                        await uploadProjectPdfToServer();
+                        if (resp.ok) {
+                            alert('Project saved to server!');
+                        } else {
+                            alert('Failed to save to server.');
+                        }
+                    }
+
+                    document.addEventListener('DOMContentLoaded', function() {
+                        document.getElementById('server-save-btn').addEventListener('click', saveToServer);
+                        document.getElementById('server-load-btn').addEventListener('click', loadFromServer);
+                    });
+            // Vertical splitter drag logic
+            (function() {
+                const splitter = document.getElementById('splitter');
+                const left = document.getElementById('pdf-viewer');
+                const right = document.getElementById('gantt-side');
+                let dragging = false;
+                splitter.addEventListener('mousedown', function(e) {
+                    dragging = true;
+                    document.body.style.cursor = 'ew-resize';
+                    document.body.style.userSelect = 'none';
+                });
+                document.addEventListener('mousemove', function(e) {
+                    if (!dragging) return;
+                    const container = document.getElementById('split-container');
+                    const rect = container.getBoundingClientRect();
+                    let x = e.clientX - rect.left;
+                    // Clamp min/max
+                    const min = 120;
+                    const max = rect.width - 120;
+                    if (x < min) x = min;
+                    if (x > max) x = max;
+                    const percent = (x / rect.width) * 100;
+                    left.style.width = percent + '%';
+                    right.style.width = (100 - percent) + '%';
+                });
+                document.addEventListener('mouseup', function(e) {
+                    if (dragging) {
+                        dragging = false;
+                        document.body.style.cursor = '';
+                        document.body.style.userSelect = '';
+                    }
+                });
+            })();
+
+            // Horizontal splitter drag logic for Gantt/dependency info
+            (function() {
+                const hSplitter = document.getElementById('h-splitter');
+                const ganttContainer = document.getElementById('gantt-container');
+                const depInfo = document.getElementById('dependency-info');
+                let dragging = false;
+                let startY = 0;
+                let startGanttHeight = 0;
+                let startDepHeight = 0;
+                hSplitter.addEventListener('mousedown', function(e) {
+                    dragging = true;
+                    startY = e.clientY;
+                    startGanttHeight = ganttContainer.offsetHeight;
+                    startDepHeight = depInfo.offsetHeight;
+                    document.body.style.cursor = 'ns-resize';
+                    document.body.style.userSelect = 'none';
+                });
+                document.addEventListener('mousemove', function(e) {
+                    if (!dragging) return;
+                    const delta = e.clientY - startY;
+                    let newGanttHeight = startGanttHeight + delta;
+                    let newDepHeight = startDepHeight - delta;
+                    // Clamp min heights
+                    if (newGanttHeight < 60) newGanttHeight = 60;
+                    if (newDepHeight < 40) newDepHeight = 40;
+                    ganttContainer.style.flex = 'none';
+                    depInfo.style.flex = 'none';
+                    ganttContainer.style.height = newGanttHeight + 'px';
+                    depInfo.style.height = newDepHeight + 'px';
+                });
+                document.addEventListener('mouseup', function(e) {
+                    if (dragging) {
+                        dragging = false;
+                        document.body.style.cursor = '';
+                        document.body.style.userSelect = '';
+                    }
+                });
+            })();
+            </script>
+    <script>
+        window.onload = function() {
+            // Explicitly define columns to ensure 'Task name' is shown
+            gantt.config.columns = [
+                {name: 'name', label: 'Task name', tree: true, width: '*'},
+                {name: 'start_date', label: 'Start Date', align: 'center'},
+                {name: 'duration', label: 'Duration', align: 'center'},
+                {name: 'add', label: '', width: 44}
+            ];
+            // Use window-scoped variables for PDF file and doc
+            window.loadedPdfFile = null;
+            window.pdfDoc = null;
+            window.currentPage = 1;
+            window.totalPages = 1;
+            window.pageRendering = false;
+            window.pageNumPending = null;
+
+    };
+    </script>
+
+        <script>
+            // PDF DOM elements (top-level scope for all PDF helpers)
+            const pdfScrollViewer = document.getElementById('pdf-scroll-viewer');
+            const prevBtn = document.getElementById('prev-page');
+            const nextBtn = document.getElementById('next-page');
+            const pageNumSpan = document.getElementById('page-num');
+            const pageCountSpan = document.getElementById('page-count');
+            const jumpInput = document.getElementById('jump-page');
+            const jumpBtn = document.getElementById('jump-btn');
+            const fileInput = document.getElementById('file-input');
+
+            // Render all pages for scrollable PDF viewer
+            async function renderAllPages() {
+                if (!window.pdfDoc) return;
+                pdfScrollViewer.innerHTML = '';
+                for (let num = 1; num <= window.pdfDoc.numPages; num++) {
+                    const page = await window.pdfDoc.getPage(num);
+                    const viewport = page.getViewport({ scale: 1.5 });
+                    const canvas = document.createElement('canvas');
+                    canvas.width = viewport.width;
+                    canvas.height = viewport.height;
+                    canvas.style.display = 'block';
+                    canvas.style.margin = '0 auto 16px auto';
+                    pdfScrollViewer.appendChild(canvas);
+                    const renderContext = {
+                        canvasContext: canvas.getContext('2d'),
+                        viewport: viewport
+                    };
+                    await page.render(renderContext).promise;
+                }
+                pageCountSpan.textContent = window.pdfDoc.numPages;
+            }
+
+            async function renderLoadedPdfFile(file) {
+                if (!file) return;
+                const fileReader = new FileReader();
+                fileReader.onload = async function() {
+                    const typedarray = new Uint8Array(this.result);
+                    try {
+                        const loadingTask = pdfjsLib.getDocument({data: typedarray});
+                        window.pdfDoc = await loadingTask.promise;
+                        window.totalPages = window.pdfDoc.numPages;
+                        window.currentPage = 1;
+                        await renderAllPages();
+                    } catch (err) {
+                        alert('Failed to load PDF: ' + err.message);
+                    }
+                };
+                fileReader.readAsArrayBuffer(file);
+            }
+
+            fileInput.addEventListener('change', (e) => {
+                window.loadedPdfFile = e.target.files[0] || null;
+                renderLoadedPdfFile(window.loadedPdfFile);
+            });
+
+            // Scroll to the selected page's canvas when using jump
+            jumpBtn.addEventListener('click', function() {
+                const page = parseInt(jumpInput.value, 10);
+                if (!isNaN(page) && page >= 1 && page <= window.totalPages) {
+                    window.currentPage = page;
+                    const canvases = pdfScrollViewer.getElementsByTagName('canvas');
+                    if (canvases[page - 1]) {
+                        canvases[page - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                }
+            });
+
+            prevBtn.addEventListener('click', function() {
+                if (window.currentPage <= 1) return;
+                window.currentPage--;
+                const canvases = pdfScrollViewer.getElementsByTagName('canvas');
+                if (canvases[window.currentPage - 1]) {
+                    canvases[window.currentPage - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            });
+
+            nextBtn.addEventListener('click', function() {
+                if (window.currentPage >= window.totalPages) return;
+                window.currentPage++;
+                const canvases = pdfScrollViewer.getElementsByTagName('canvas');
+                if (canvases[window.currentPage - 1]) {
+                    canvases[window.currentPage - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            });
+
+            // Gantt chart logic
+
+            gantt.config.xml_date = "%Y-%m-%d %H:%i";
+            gantt.config.readonly = false; // Enable editing
+            gantt.config.drag_move = true;
+            gantt.config.drag_resize = true;
+            gantt.config.drag_progress = true;
+            gantt.config.drag_links = true;
+            gantt.config.details_on_create = true;
+            gantt.config.details_on_dblclick = true;
+
+            // Add custom property for PDF page association
+            gantt.locale.labels.section_taskname = "Task name";
+            gantt.locale.labels.section_pdfpage = "PDF Page";
+            gantt.config.lightbox.sections = [
+                {name:"taskname", height:38, map_to:"name", type:"textarea", focus:true},
+                {name:"pdfpage", height:30, map_to:"pdfpage", type:"textarea"},
+                {name:"time", type:"duration", map_to:"auto"}
+            ];
+
+            // Enable auto-scheduling
+            gantt.config.auto_scheduling = true;
+            gantt.config.auto_scheduling_strict = true;
+            gantt.config.auto_scheduling_initial = true;
+
+            // Custom dependency type labels
+            gantt.locale.labels.link_type = [
+                "Finish to Start (FS)",
+                "Start to Start (SS)",
+                "Finish to Finish (FF)",
+                "Start to Finish (SF)"
+            ];
+
+            // Custom link tooltips
+            gantt.templates.link_title = function(link) {
+                var types = ["Finish to Start (FS)", "Start to Start (SS)", "Finish to Finish (FF)", "Start to Finish (SF)"];
+                return types[parseInt(link.type, 10)] || "Unknown";
+            };
+
+            // Custom link styles for each type
+            gantt.templates.link_class = function(link) {
+                switch (link.type) {
+                    case "0": return "gantt_link_ss"; // Start to Start
+                    case "1": return "gantt_link_fs"; // Finish to Start
+                    case "2": return "gantt_link_ff"; // Finish to Finish
+                    case "3": return "gantt_link_sf"; // Start to Finish
+                }
+                return "";
+            };
+
+            // Add custom CSS for link types
+            var style = document.createElement('style');
+            style.innerHTML = `
+                .gantt_link_fs .gantt_line { stroke: #2196F3 !important; }
+                .gantt_link_ss .gantt_line { stroke: #4CAF50 !important; stroke-dasharray: 4; }
+                .gantt_link_ff .gantt_line { stroke: #FF9800 !important; stroke-dasharray: 2,2; }
+                .gantt_link_sf .gantt_line { stroke: #E91E63 !important; stroke-dasharray: 6,2; }
+            `;
+            document.head.appendChild(style);
+
+            gantt.init("gantt_here");
+            // Do not load demo data here; handled by populateProjectPicker
+
+            // When a task is selected, jump to the associated PDF page if set
+            gantt.attachEvent("onTaskClick", function(id, e) {
+                var task = gantt.getTask(id);
+                // Show dependency info
+                var links = gantt.getLinks();
+                var types = ["Start to Start (SS)", "Finish to Start (FS)", "Finish to Finish (FF)", "Start to Finish (SF)"];
+                var incoming = links.filter(l => l.target == id).map(l => `From Task ${l.source}: ${types[parseInt(l.type,10)||0]}`);
+                var outgoing = links.filter(l => l.source == id).map(l => `To Task ${l.target}: ${types[parseInt(l.type,10)||0]}`);
+                var html = `<b>Dependencies for Task ${id}:</b><br>`;
+                html += `<u>Incoming:</u><br>` + (incoming.length ? incoming.join('<br>') : 'None') + '<br>';
+                html += `<u>Outgoing:</u><br>` + (outgoing.length ? outgoing.join('<br>') : 'None');
+                var depDiv = document.getElementById('dependency-info');
+                depDiv.style.display = 'block';
+                depDiv.innerHTML = html;
+
+                // --- Edit Button ---
+                depDiv.innerHTML += `<button onclick='gantt.showLightbox(${id})'>Edit Task</button>`;
+
+                // --- Task Files UI ---
+                var fileHtml = `<hr><b>Files for Task ${id}:</b><br>`;
+                fileHtml += `<input type='file' id='file-upload-${id}' style='display:inline-block;'> <button onclick='uploadTaskFile(${id})'>Upload</button><br>`;
+                fileHtml += `<ul id='file-list-${id}' style='margin:0; padding:0; list-style:none;'></ul>`;
+                depDiv.innerHTML += fileHtml;
+                // Load file list
+                if (PROJECT_ID) {
+                    fetch(`/api/task/${id}/files?project_id=${PROJECT_ID}`)
+                        .then(r => r.json()).then(data => {
+                            var ul = document.getElementById(`file-list-${id}`);
+                            if (ul && data.files) {
+                                ul.innerHTML = data.files.map(f => `<li><a href="/api/task/${id}/download/${encodeURIComponent(f.filename)}?project_id=${PROJECT_ID}" target="_blank">${f.filename}</a></li>`).join('');
+                            }
+                        });
+                }
+
+                // PDF jump logic
+                if (task.pdfpage && window.pdfDoc) {
+                    var pageNum = parseInt(task.pdfpage, 10);
+                    if (!isNaN(pageNum) && pageNum >= 1 && pageNum <= window.totalPages) {
+                        window.currentPage = pageNum;
+                        const canvases = pdfScrollViewer.getElementsByTagName('canvas');
+                        if (canvases[window.currentPage - 1]) {
+                            canvases[window.currentPage - 1].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }
+                    }
+                }
+                return true;
+            }); // End of gantt.attachEvent
+
+            // Upload file for a task
+            function uploadTaskFile(taskId) {
+                if (!PROJECT_ID) { alert('No project selected.'); return; }
+                var input = document.getElementById('file-upload-' + taskId);
+                if (!input || !input.files.length) return;
+                var file = input.files[0];
+                var formData = new FormData();
+                formData.append('file', file);
+                fetch(`/api/task/${taskId}/upload?project_id=${PROJECT_ID}`, {
+                    method: 'POST',
+                    body: formData
+                }).then(r => r.json()).then(data => {
+                    if (data.status === 'ok') {
+                        fetch(`/api/task/${taskId}/files?project_id=${PROJECT_ID}`)
+                            .then(r => r.json()).then(data => {
+                                var ul = document.getElementById(`file-list-${taskId}`);
+                                if (ul && data.files) {
+                                    ul.innerHTML = data.files.map(f => `<li><a href="/api/task/${taskId}/download/${encodeURIComponent(f.filename)}?project_id=${PROJECT_ID}" target="_blank">${f.filename}</a></li>`).join('');
+                                }
+                            });
+                    } else {
+                        alert('Upload failed: ' + (data.error || 'Unknown error'));
+                    }
+                });
+            }
+
+            // Allow editing link type by double-clicking the link arrow
+            gantt.attachEvent("onLinkDblClick", function(id, e) {
+                var link = gantt.getLink(id);
+                var types = [
+                    {val: "0", label: "Start to Start (SS)"},
+                    {val: "1", label: "Finish to Start (FS)"},
+                    {val: "2", label: "Finish to Finish (FF)"},
+                    {val: "3", label: "Start to Finish (SF)"}
+                ];
+                var current = link.type;
+                var options = types.map(function(t, i) {
+                    return (t.val === current ? "* " : "  ") + (i+1) + ". " + t.label;
+                }).join("\n");
+                var input = prompt(
+                    "Select dependency type (enter number):\n" + options,
+                    (parseInt(current, 10) + 1) + ""
+                );
+                var idx = parseInt(input, 10) - 1;
+                if (!isNaN(idx) && idx >= 0 && idx < types.length) {
+                    link.type = types[idx].val;
+                    gantt.updateLink(id);
+                }
+                return false; // prevent default
+            });
+    </script>
+</body>
+</html>
