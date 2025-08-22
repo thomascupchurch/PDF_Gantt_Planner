@@ -5,7 +5,7 @@ import os
 from datetime import datetime
 
 app = Flask(__name__)
-DB_PATH = 'planner.db'
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'planner.db')
 
 # --- Database helpers ---
 def get_db():
